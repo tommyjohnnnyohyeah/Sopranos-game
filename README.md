@@ -1,2 +1,0 @@
-# Sopranos-game
-Pilot
