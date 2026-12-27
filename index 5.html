@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>The Sopranos: Pilot — 3D Mission Prototype</title>
+<style>
+html,body{margin:0;overflow:hidden;background:#101820;color:#fff;font-family:Arial,sans-serif}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 4px #000}
+#mission{position:absolute;top:18px;left:18px;background:#101820c9;padding:12px 16px;border-left:4px solid #d5a45b;max-width:310px}
+#mission b{display:block;color:#e9c17b;margin-bottom:5px}
+#hint{position:absolute;bottom:18%;left:50%;transform:translateX(-50%);background:#101820cc;padding:10px 16px;border-radius:5px}
+#map{position:absolute;top:18px;right:18px;width:150px;height:150px;border:2px solid #eee;background:#14202b;border-radius:50%;overflow:hidden}
+#map canvas{width:100%;height:100%}
+#status{position:absolute;bottom:18px;left:18px;background:#101820c9;padding:9px 13px}
+#controls{position:fixed;bottom:18px;right:18px;display:flex;gap:8px;pointer-events:auto}
+#controls button{background:#263847d9;color:white;border:1px solid #ffffff70;border-radius:12px;padding:14px;font-size:16px}
+#stick{position:fixed;bottom:24px;left:22px;display:none;pointer-events:auto;gap:5px}
+#stick button{background:#263847d9;color:white;border:1px solid #ffffff70;border-radius:12px;width:54px;height:54px;font-size:20px}
+#start{position:fixed;inset:0;background:linear-gradient(#10202acc,#080d12ee);display:grid;place-items:center;text-align:center}
+#start section{max-width:620px;padding:25px}
+#start h1{font-size:clamp(26px,6vw,48px);margin:0 0 8px}
+#start p{line-height:1.55;color:#d8e0e6}
+#start button{padding:14px 26px;background:#c39a5b;color:#171717;border:0;border-radius:5px;font-weight:bold;font-size:17px}
+@media(pointer:coarse){#stick{display:flex}#controls button{padding:12px}}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div id="mission"><b>THE SOPRANOS: PILOT</b><span id="objective">Mission: Meet Christopher and head to the trouble spot.</span></div>
+ <div id="map"><canvas id="mapcanvas" width="300" height="300"></canvas></div>
+ <div id="hint">WASD move · Mouse look · E interact · F enter/exit car · Space melee · Shift sprint</div>
+ <div id="status">Tony Soprano · On foot</div>
+</div>
+<div id="controls"><button id="interact">E</button><button id="car">CAR</button><button id="fight">HIT</button></div>
+<div id="stick"><button data-key="w">▲</button><button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button></div>
+<div id="start"><section><h1>THE SOPRANOS: PILOT</h1><p>A compact third-person 3D fan-game mission. Explore Tony’s house, Satriale’s, and the roadside incident location. Talk to characters, drive Tony’s car with GPS guidance, and use a simple close-combat system.</p><p><b>Desktop:</b> WASD, mouse, E, F, Space, Shift. <b>Mobile:</b> on-screen movement and action buttons. This is a lightweight browser prototype; it needs an internet connection to load Three.js.</p><button id="begin">START MISSION</button></section></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r160/three.min.js"></script>
+<script>
+let scene,camera,renderer,clock,tony,car,driving=false,started=false,health=100,mission=0,heading=0;
+const keys={},colliders=[],people=[],rainPuddles=[],particles=[];
+const places={house:new THREE.Vector3(-18,0,-10),shop:new THREE.Vector3(18,0,-8),incident:new THREE.Vector3(8,0,28)};
+const mat=(color,rough=.7,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
+const groundMat=new THREE.MeshStandardMaterial({color:0x343a3d,roughness:.9});
+function box(x,y,z,sx,sy,sz,m){let o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function makePerson(x,z,color,name,scale=1){let g=new THREE.Group();g.position.set(x,0,z);let skin=mat(0xb88768),shirt=mat(color),pants=mat(0x242a31),hair=mat(0x29211c);
+let body=new THREE.Mesh(new THREE.CapsuleGeometry(.38,.7,5,8),shirt);body.position.y=1.2;body.castShadow=true;g.add(body);
+let head=new THREE.Mesh(new THREE.SphereGeometry(.27,16,12),skin);head.position.y=1.92;head.castShadow=true;g.add(head);
+let h=new THREE.Mesh(new THREE.SphereGeometry(.28,12,8),hair);h.scale.set(1,.5,1);h.position.y=2.1;g.add(h);
+for(let s of [-1,1]){let leg=new THREE.Mesh(new THREE.CapsuleGeometry(.14,.62,4,6),pants);leg.position.set(s*.19,.43,0);g.add(leg);let arm=new THREE.Mesh(new THREE.CapsuleGeometry(.12,.55,4,6),shirt);arm.position.set(s*.48,1.2,0);arm.rotation.z=s*.15;g.add(arm)}
+g.scale.setScalar(scale);g.userData.name=name;scene.add(g);people.push(g);return g}
+function building(x,z,w,d,h,color,label){let b=box(x,h/2,z,w,h,d,mat(color));box(x,h+.06,z,w+.3,.12,d+.3,mat(0x30363b));for(let y=1.5;y<h-1;y+=1.5)for(let xx=x-w/2+1;xx<x+w/2-1;xx+=2.4){let win=box(xx,y,z-d/2-.03,.8,.65,.06,mat(0x58717a,.25,.15));win.castShadow=false}
+let sign=box(x,h*.68,z-d/2-.2,w*.6,.5,.12,mat(0x8b3729));return b}
+function init(){
+scene=new THREE.Scene();scene.background=new THREE.Color(0x9eb8c7);scene.fog=new THREE.Fog(0x9eb8c7,45,155);
+camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;document.body.appendChild(renderer.domElement);
+clock=new THREE.Clock();
+scene.add(new THREE.HemisphereLight(0xd7e9ff,0x4d463b,2.1));
+let sun=new THREE.DirectionalLight(0xffd5a0,3.1);sun.position.set(-25,38,-18);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;scene.add(sun);
+let env=new THREE.Mesh(new THREE.SphereGeometry(190,24,16),new THREE.MeshBasicMaterial({color:0x8caab9,side:THREE.BackSide}));scene.add(env);
+box(0,-.3,8,100,.6,100,groundMat);
+// road grid, sidewalks, wet reflective strips
+for(let z=-35;z<70;z+=22){box(0,-.02,z,100,.08,9,mat(0x24292d,.28,.12));for(let x=-48;x<50;x+=8)box(x,.04,z,.1,.02,3,mat(0xd7c59a))}
+for(let x=-35;x<50;x+=25)box(x,0,-2,8,.1,100,mat(0x262b2e,.25,.15));
+for(let i=0;i<34;i++){let x=(Math.random()*90-45),z=(Math.random()*95-30);let trunk=box(x,.8,z,.35,1.6,.35,mat(0x4b3828));let leaves=new THREE.Mesh(new THREE.SphereGeometry(1.8,8,6),new THREE.MeshStandardMaterial({color:0x426d48,alphaTest:.45,transparent:true,roughness:.8}));leaves.position.set(x,2.5,z);leaves.scale.set(1.2,1.4,1);scene.add(leaves)}
+building(-18,-10,16,13,6,0xc7b69a,"SOPRANO HOUSE");building(18,-8,15,12,5,0x9d9687,"SATRIALE'S");building(-33,18,12,16,7,0x8e9d9f);building(33,18,16,14,8,0xb8a48a);building(-16,35,18,12,6,0xa69d8e);
+box(-18,0.25,-18,9,.5,3,mat(0x6c6c65));box(18,.25,-15,10,.5,3,mat(0x6c6c65));
+tony=makePerson(-18, -15,0x4c4a45,"Tony Soprano",1.12);tony.userData.isTony=true;
+makePerson(-4,-12,0x5a3329,"Carmela");makePerson(14,-7,0x3d4c5b,"Christopher");makePerson(24,27,0x6b4437,"Troublemaker");
+car=new THREE.Group();let body=new THREE.Mesh(new THREE.BoxGeometry(2.25,.72,4.5),new THREE.MeshPhysicalMaterial({color:0x171b20,roughness:.24,metalness:.6,clearcoat:1,clearcoatRoughness:.1}));body.position.y=.8;body.castShadow=true;car.add(body);
+let roof=new THREE.Mesh(new THREE.BoxGeometry(1.65,.72,2.1),mat(0x15191d,.25,.4));roof.position.set(0,1.35,-.25);car.add(roof);
+let glass=mat(0x344852,.15,.25);for(let z of [-.95,.7]){let w=new THREE.Mesh(new THREE.BoxGeometry(1.58,.45,.06),glass);w.position.set(0,1.42,z);car.add(w)}
+for(let x of [-1,1])for(let z of [-1.5,1.5]){let wheel=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.25,16),mat(0x111111));wheel.rotation.z=Math.PI/2;wheel.position.set(x,.42,z);car.add(wheel)}
+for(let x of [-.75,.75]){let l=new THREE.Mesh(new THREE.BoxGeometry(.35,.18,.08),new THREE.MeshBasicMaterial({color:0xff3322}));l.position.set(x,.82,2.27);car.add(l)}
+car.position.set(-18,0,-7);car.rotation.y=Math.PI;scene.add(car);
+for(let i=0;i<12;i++){let p=new THREE.Mesh(new THREE.CircleGeometry(2+Math.random()*2,24),new THREE.MeshBasicMaterial({color:0x81949a,transparent:true,opacity:.12}));p.rotation.x=-Math.PI/2;p.position.set(Math.random()*80-40,.015,Math.random()*90-20);scene.add(p);rainPuddles.push(p)}
+let npc=people[3];npc.userData.hostile=true;
+}
+function interact(){if(!started)return;if(mission===0){mission=1;document.getElementById('objective').textContent='Mission: Drive to the incident marker. Follow the GPS line.';say('Christopher: “Come on, T. Let’s go.”')}else if(mission===1&&distance(tony.position,places.incident)<13){mission=2;document.getElementById('objective').textContent='Mission complete: The Pilot — incident resolved.';say('MISSION COMPLETE')}else{let near=people.find(p=>distance(p.position,tony.position)<4);say(near?near.userData.name+': “What’s up?”':'Nothing to interact with nearby.')}}
+function say(t){document.getElementById('hint').textContent=t;setTimeout(()=>document.getElementById('hint').textContent='WASD move · Mouse look · E interact · F enter/exit car · Space melee · Shift sprint',3000)}
+function distance(a,b){return a.distanceTo(b)}
+function toggleCar(){if(distance(tony.position,car.position)<4){driving=!driving;tony.visible=!driving;say(driving?'Driving Tony’s black sedan. GPS active.':'Back on foot.');}}
+function fight(){if(driving)return;let enemy=people.find(p=>p.userData.hostile&&distance(p.position,tony.position)<3.5);if(enemy){enemy.position.x+=Math.random()*2-1;enemy.position.z+=2.5;enemy.rotation.y=Math.PI;say('Close-combat hit! The NPC staggers back.')}else say('No one in range.')}
+function gps(){let target=mission===0?people[2].position:places.incident;return target}
+function update(dt){let speed=driving?12:(keys.shift?6.5:3.6),forward=new THREE.Vector3(0,0,-1);
+if(driving){if(keys.w||keys.arrowup)car.position.add(new THREE.Vector3(Math.sin(car.rotation.y),0,Math.cos(car.rotation.y)).multiplyScalar(speed*dt));if(keys.s||keys.arrowdown)car.position.add(new THREE.Vector3(-Math.sin(car.rotation.y),0,-Math.cos(car.rotation.y)).multiplyScalar(speed*.55*dt));if(keys.a||keys.arrowleft)car.rotation.y+=1.5*dt;if(keys.d||keys.arrowright)car.rotation.y-=1.5*dt;tony.position.copy(car.position)}
+else{let v=new THREE.Vector3((keys.d?1:0)-(keys.a?1:0),0,(keys.s?1:0)-(keys.w?1:0));if(v.length()) {v.normalize().multiplyScalar(speed*dt);tony.position.add(v);tony.rotation.y=Math.atan2(v.x,v.z)+Math.PI}}
+let camTarget=driving?car.position:tony.position;let behind=new THREE.Vector3(Math.sin(heading)*8,4.2,Math.cos(heading)*8);camera.position.lerp(new THREE.Vector3(camTarget.x+behind.x,camTarget.y+behind.y,camTarget.z+behind.z),.09);camera.lookAt(camTarget.x,camTarget.y+1.1,camTarget.z);
+let mctx=document.getElementById('mapcanvas').getContext('2d');mctx.clearRect(0,0,300,300);mctx.fillStyle='#14202b';mctx.fillRect(0,0,300,300);mctx.strokeStyle='#6a777d';mctx.lineWidth=15;for(let z=-30;z<70;z+=22){mctx.beginPath();mctx.moveTo(0,150+(z-camTarget.z)*2.2);mctx.lineTo(300,150+(z-camTarget.z)*2.2);mctx.stroke()}mctx.fillStyle='#e8c36e';mctx.beginPath();mctx.arc(150+(places.house.x-camTarget.x)*2.2,150+(places.house.z-camTarget.z)*2.2,7,0,Math.PI*2);mctx.fill();mctx.fillStyle='#d37d5d';mctx.beginPath();mctx.arc(150+(places.shop.x-camTarget.x)*2.2,150+(places.shop.z-camTarget.z)*2.2,7,0,Math.PI*2);mctx.fill();let target=gps();mctx.strokeStyle='#5ee6cf';mctx.lineWidth=4;mctx.beginPath();mctx.moveTo(150,150);mctx.lineTo(150+(target.x-camTarget.x)*2.2,150+(target.z-camTarget.z)*2.2);mctx.stroke();mctx.fillStyle='#fff';mctx.beginPath();mctx.arc(150,150,6,0,Math.PI*2);mctx.fill();
+document.getElementById('status').textContent='Tony Soprano · '+(driving?'Driving · '+Math.round(speed*3)+' mph':'On foot')+' · Health '+health;
+renderer.render(scene,camera)}
+function loop(){requestAnimationFrame(loop);update(Math.min(clock.getDelta(),.04))}
+init();loop();
+document.getElementById('begin').onclick=()=>{started=true;document.getElementById('start').style.display='none';say('Find Christopher near Satriale’s and press E.')};
+document.getElementById('interact').onclick=interact;document.getElementById('car').onclick=toggleCar;document.getElementById('fight').onclick=fight;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')interact();if(e.key.toLowerCase()==='f')toggleCar();if(e.code==='Space'){e.preventDefault();fight()}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('#stick button').forEach(b=>{let k=b.dataset.key;b.onpointerdown=e=>{keys[k]=true};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[k]=false});
+addEventListener('mousemove',e=>{if(e.buttons)heading-=e.movementX*.003});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
